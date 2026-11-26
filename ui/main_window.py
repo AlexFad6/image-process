@@ -24,6 +24,7 @@ from core.exporter import Exporter
 from .attribute_panel import AttributePanel
 from .image_panel import ImagePanel
 from .param_panel import ParamPanel
+from .video_window import VideoProcessingWindow
 from utils import install_language, resource_path
 
 
@@ -340,6 +341,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon(str(resource_path("app_icon.png"))))
 
         self.state = AppState()
+        self.video_window: VideoProcessingWindow | None = None
         self.display_mode = "original"
         self.show_phase_spectrum = False
         self.image_queue: list[tuple[np.ndarray, str]] = []
@@ -479,6 +481,9 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("文件")
         self.file_menu = file_menu
         self.open_action = self._add_action(file_menu, "打开图像", self.open_image, "Ctrl+O")
+        self.video_action = self._add_action(
+            file_menu, "视频运动分割", self.open_video_processing
+        )
         self.save_action = self._add_action(file_menu, "保存当前图像", self.save_image, "Ctrl+S")
         self.export_action = self._add_action(file_menu, "保存图像序列", self.export_sequence)
         file_menu.addSeparator()
@@ -612,6 +617,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(self.tr("image-process"))
         self.file_menu.setTitle(self.tr("文件"))
         self.open_action.setText(self.tr("打开图像"))
+        self.video_action.setText(self.tr("视频运动分割"))
         self.save_action.setText(self.tr("保存当前图像"))
         self.export_action.setText(self.tr("保存图像序列"))
         self.exit_action.setText(self.tr("退出"))
@@ -641,6 +647,16 @@ class MainWindow(QMainWindow):
         self.images.retranslateUi()
         self.params.retranslateUi()
         self.attributes.retranslateUi()
+
+    def open_video_processing(self) -> None:
+        if self.video_window is None:
+            self.video_window = VideoProcessingWindow(self)
+            self.video_window.destroyed.connect(
+                lambda: setattr(self, "video_window", None)
+            )
+        self.video_window.show()
+        self.video_window.raise_()
+        self.video_window.activateWindow()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
