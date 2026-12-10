@@ -126,7 +126,7 @@ class VideoProcessingWindow(QMainWindow):
         self.progress_slider.setRange(0, 0)
         self.progress_slider.setEnabled(False)
         self.progress_slider.setTracking(False)
-        self.progress_slider.sliderReleased.connect(self._seek_to_slider)
+        self.progress_slider.valueChanged.connect(self._seek_to_slider)
         layout.addWidget(self.progress_slider)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -163,7 +163,9 @@ class VideoProcessingWindow(QMainWindow):
         self.worker.opened.connect(self._on_video_opened)
         self.worker.frame_ready.connect(self._on_frame_ready)
         self.worker.failed.connect(self._on_worker_error)
-        self.worker.closed.connect(self.worker_thread.quit)
+        self.worker.closed.connect(
+            self.worker_thread.quit, Qt.ConnectionType.DirectConnection
+        )
         self.worker_thread.finished.connect(self.worker.deleteLater)
         self.worker_thread.start()
 
@@ -181,6 +183,17 @@ class VideoProcessingWindow(QMainWindow):
 
     def _open_video(self, path: str) -> None:
         self._stop_playback()
+        self._frame_count = 0
+        self._current_frame = 0
+        self._pending_frame = None
+        self._busy = False
+        self.progress_slider.setRange(0, 0)
+        self.progress_slider.setEnabled(False)
+        self.play_button.setEnabled(False)
+        self.previous_button.setEnabled(False)
+        self.next_button.setEnabled(False)
+        self.original_view.clear_image()
+        self.result_view.clear_image()
         self.open_button.setEnabled(False)
         self.status_label.setText(self.tr("正在打开视频…"))
         self.open_video_requested.emit(path)
@@ -250,6 +263,11 @@ class VideoProcessingWindow(QMainWindow):
         self._pending_frame = None
         self._stop_playback()
         self.open_button.setEnabled(True)
+        if self._frame_count == 0:
+            self.progress_slider.setEnabled(False)
+            self.play_button.setEnabled(False)
+            self.previous_button.setEnabled(False)
+            self.next_button.setEnabled(False)
         self.status_label.setText(message)
         if self._frame_count == 0:
             QMessageBox.warning(self, self.tr("视频处理"), message)
@@ -282,6 +300,8 @@ class VideoProcessingWindow(QMainWindow):
         self._request_frame(self._current_frame + offset)
 
     def _seek_to_slider(self) -> None:
+        if not self.progress_slider.isEnabled():
+            return
         self._stop_playback()
         self._request_frame(self.progress_slider.value())
 
