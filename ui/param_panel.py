@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QTimer, Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QButtonGroup,
@@ -32,16 +32,52 @@ from core.app_state import (
     FrequencyParams,
     HoughParams,
     GeometryParams,
+    MorphologyParams,
     RestorationParams,
     SpatialParams,
     TransformParams,
 )
+from core.image_processor_library import LibraryImageProcessor
+
+
+class StructuringElementPreview(QWidget):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._kernel = np.ones((3, 3), dtype=np.uint8)
+        self.setMinimumSize(160, 160)
+        self.setMaximumSize(220, 220)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def set_kernel(self, kernel: np.ndarray) -> None:
+        self._kernel = kernel
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#f5f5f5"))
+        rows, columns = self._kernel.shape
+        cell_size = min(self.width() / columns, self.height() / rows)
+        grid_width = cell_size * columns
+        grid_height = cell_size * rows
+        left = (self.width() - grid_width) / 2
+        top = (self.height() - grid_height) / 2
+        painter.setPen(QPen(QColor("#c5c5c5"), 1))
+        for row in range(rows):
+            for column in range(columns):
+                x = left + column * cell_size
+                y = top + row * cell_size
+                color = QColor("#2878c8") if self._kernel[row, column] else QColor("#ffffff")
+                painter.fillRect(int(x), int(y), max(1, int(cell_size)), max(1, int(cell_size)), color)
+                painter.drawRect(int(x), int(y), max(1, int(cell_size)), max(1, int(cell_size)))
 
 
 class ParamPanel(QGroupBox):
     changed = Signal(object)
     noiseChanged = Signal(object)
     spatialChanged = Signal(object)
+    morphologyChanged = Signal(object)
     frequencyChanged = Signal(object)
     geometryChanged = Signal(object)
     binarizationChanged = Signal(object)
@@ -68,6 +104,7 @@ class ParamPanel(QGroupBox):
         self.transform_page = self._create_transform_page()
         self.noise_page = self._create_noise_page()
         self.spatial_page = self._create_spatial_page()
+        self.morphology_page = self._create_morphology_page()
         self.frequency_page = self._create_frequency_page()
         self.geometry_page = self._create_geometry_page()
         self.restoration_page = self._create_restoration_page()
@@ -84,6 +121,7 @@ class ParamPanel(QGroupBox):
             self.binarization_page,
             self.edge_page,
             self.hough_page,
+            self.morphology_page,
         ):
             self.pages.addWidget(page)
         layout.addWidget(self.pages)
@@ -238,6 +276,54 @@ class ParamPanel(QGroupBox):
         form.addRow(self.tr("锐化强度"), self.usm_amount_row)
         self.usm_amount_label = form.labelForField(self.usm_amount_row)
         self._sync_spatial_visibility()
+        return page
+
+    def _create_morphology_page(self) -> QWidget:
+        page = QWidget(self)
+        form = QFormLayout(page)
+        self.morphology_operation = QComboBox(page)
+        for text, value in (
+            ("腐蚀", "erode"),
+            ("膨胀", "dilate"),
+            ("开运算", "open"),
+            ("闭运算", "close"),
+        ):
+            self.morphology_operation.addItem(self.tr(text), value)
+        form.addRow(self.tr("运算类型"), self.morphology_operation)
+        self.morphology_operation_label = form.labelForField(self.morphology_operation)
+
+        self.morphology_shape = QComboBox(page)
+        for text, value in (("矩形", "rectangle"), ("椭圆", "ellipse"), ("十字", "cross")):
+            self.morphology_shape.addItem(self.tr(text), value)
+        form.addRow(self.tr("结构元素形状"), self.morphology_shape)
+        self.morphology_shape_label = form.labelForField(self.morphology_shape)
+
+        self.morphology_width = QSpinBox(page)
+        self.morphology_width.setRange(1, 99)
+        self.morphology_width.setValue(3)
+        self.morphology_height = QSpinBox(page)
+        self.morphology_height.setRange(1, 99)
+        self.morphology_height.setValue(3)
+        dimensions = QWidget(page)
+        dimensions_layout = QHBoxLayout(dimensions)
+        dimensions_layout.setContentsMargins(0, 0, 0, 0)
+        self.morphology_width_label = QLabel(self.tr("宽"), dimensions)
+        dimensions_layout.addWidget(self.morphology_width_label)
+        dimensions_layout.addWidget(self.morphology_width)
+        self.morphology_height_label = QLabel(self.tr("高"), dimensions)
+        dimensions_layout.addWidget(self.morphology_height_label)
+        dimensions_layout.addWidget(self.morphology_height)
+        form.addRow(self.tr("结构元素尺寸"), dimensions)
+        self.morphology_dimensions_label = form.labelForField(dimensions)
+
+        self.morphology_preview = StructuringElementPreview(page)
+        self.morphology_preview_label = QLabel(self.tr("当前结构元素"), page)
+        form.addRow(self.morphology_preview_label, self.morphology_preview)
+        self.morphology_operation.currentIndexChanged.connect(self._emit_morphology)
+        self.morphology_shape.currentIndexChanged.connect(self._emit_morphology)
+        self.morphology_width.valueChanged.connect(self._emit_morphology)
+        self.morphology_height.valueChanged.connect(self._emit_morphology)
+        self._update_morphology_preview()
         return page
 
     def _create_noise_page(self) -> QWidget:
@@ -1079,6 +1165,16 @@ class ParamPanel(QGroupBox):
         self.ifft_button.setText(self.tr("应用逆变换"))
         self.magnitude_ifft_button.setText(self.tr("仅幅值谱恢复"))
         self.phase_ifft_button.setText(self.tr("仅相位谱恢复"))
+        self.morphology_operation_label.setText(self.tr("运算类型"))
+        self.morphology_shape_label.setText(self.tr("结构元素形状"))
+        self.morphology_dimensions_label.setText(self.tr("结构元素尺寸"))
+        self.morphology_width_label.setText(self.tr("宽"))
+        self.morphology_height_label.setText(self.tr("高"))
+        self.morphology_preview_label.setText(self.tr("当前结构元素"))
+        for index, text in enumerate(("腐蚀", "膨胀", "开运算", "闭运算")):
+            self.morphology_operation.setItemText(index, self.tr(text))
+        for index, text in enumerate(("矩形", "椭圆", "十字")):
+            self.morphology_shape.setItemText(index, self.tr(text))
 
     def _emit_geometry(self, *_args) -> None:
         self.geometryChanged.emit(self.geometry_params())
@@ -1232,6 +1328,18 @@ class ParamPanel(QGroupBox):
     def _emit_spatial(self, *_args) -> None:
         self.spatialChanged.emit(self.spatial_params())
 
+    def _emit_morphology(self, *_args) -> None:
+        self._update_morphology_preview()
+        self.morphologyChanged.emit(self.morphology_params())
+
+    def _update_morphology_preview(self) -> None:
+        kernel = LibraryImageProcessor.structuring_element(
+            self.morphology_shape.currentData(),
+            self.morphology_width.value(),
+            self.morphology_height.value(),
+        )
+        self.morphology_preview.set_kernel(kernel)
+
     def _emit_noise(self, *_args) -> None:
         self.noiseChanged.emit(self.noise_params())
 
@@ -1378,6 +1486,12 @@ class ParamPanel(QGroupBox):
             self.usm_amount.setValue(1.5)
             self._sync_spatial_visibility()
             self._emit_spatial()
+        elif operation == "morphology":
+            self.morphology_operation.setCurrentIndex(0)
+            self.morphology_shape.setCurrentIndex(0)
+            self.morphology_width.setValue(3)
+            self.morphology_height.setValue(3)
+            self._emit_morphology()
         elif operation == "noise":
             self.noise_group.buttons()[0].setChecked(True)
             self.gaussian_mean.setValue(0)
@@ -1533,6 +1647,14 @@ class ParamPanel(QGroupBox):
             periodic_phase=0,
         )
 
+    def morphology_params(self) -> MorphologyParams:
+        return MorphologyParams(
+            operation=self.morphology_operation.currentData(),
+            shape=self.morphology_shape.currentData(),
+            width=self.morphology_width.value(),
+            height=self.morphology_height.value(),
+        )
+
     def noise_params(self) -> SpatialParams:
         return SpatialParams(
             filter_type=self.noise_group.checkedButton().property("filter_type"),
@@ -1665,6 +1787,7 @@ class ParamPanel(QGroupBox):
             "binarization",
             "edge",
             "hough",
+            "morphology",
         )[self.pages.currentIndex()]
 
     def set_operation(self, operation: str) -> None:
@@ -1678,6 +1801,7 @@ class ParamPanel(QGroupBox):
             "binarization",
             "edge",
             "hough",
+            "morphology",
         ):
             raise ValueError(f"Unsupported operation: {operation}")
         self.pages.setCurrentIndex(
@@ -1691,6 +1815,7 @@ class ParamPanel(QGroupBox):
                 "binarization",
                 "edge",
                 "hough",
+                "morphology",
             ).index(operation)
         )
         self._set_frequency_controls_enabled(

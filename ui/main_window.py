@@ -105,6 +105,16 @@ class ProcessingWorker(QObject):
                     )
                     result = processor.spatial_filter(image, kernel)
                 self.finished.emit(result, self.generation)
+            elif self.operation == "morphology":
+                processor, image, params = self.payload
+                result = processor.morphological_filter(
+                    image,
+                    params.operation,
+                    params.shape,
+                    params.width,
+                    params.height,
+                )
+                self.finished.emit(result, self.generation)
             elif self.operation == "noise":
                 processor, image, params = self.payload
                 if params.filter_type == "gaussian_noise":
@@ -357,6 +367,7 @@ class MainWindow(QMainWindow):
         self.display_mode_timer.timeout.connect(self.cycle_display_mode)
         self.params = ParamPanel()
         self._pending_spatial = self.params.spatial_params()
+        self._pending_morphology = self.params.morphology_params()
         self._pending_frequency = self.params.frequency_params()
         self.processor = CompositeImageProcessor(prefer="library")
         self.attributes = AttributePanel()
@@ -433,6 +444,7 @@ class MainWindow(QMainWindow):
         self.params.changed.connect(self.apply_params)
         self.params.noiseChanged.connect(self.apply_noise_params)
         self.params.spatialChanged.connect(self.apply_spatial_params)
+        self.params.morphologyChanged.connect(self.apply_morphology_params)
         self.params.geometryChanged.connect(self.apply_geometry_params)
         self.params.restorationChanged.connect(self.apply_restoration_params)
         self.params.degradationRequested.connect(self.start_degradation)
@@ -454,6 +466,10 @@ class MainWindow(QMainWindow):
         self.spatial_timer.setSingleShot(True)
         self.spatial_timer.setInterval(250)
         self.spatial_timer.timeout.connect(self._run_pending_spatial)
+        self.morphology_timer = QTimer(self)
+        self.morphology_timer.setSingleShot(True)
+        self.morphology_timer.setInterval(250)
+        self.morphology_timer.timeout.connect(self._run_pending_morphology)
         self.frequency_timer = QTimer(self)
         self.frequency_timer.setSingleShot(True)
         self.frequency_timer.setInterval(250)
@@ -561,9 +577,10 @@ class MainWindow(QMainWindow):
             ("频域滤波", "frequency"),
             ("图像复原", "restoration"),
             ("几何变换", "geometry"),
-            ("二值化", "binarization"),
             ("边缘检测", "edge"),
             ("霍夫变换", "hough"),
+            ("二值化", "binarization"),
+            ("形态学处理", "morphology"),
         )
         self.operation_actions: dict[str, QAction] = {}
         for text, operation in operations:
@@ -590,6 +607,8 @@ class MainWindow(QMainWindow):
             self.apply_noise_params(self.params.noise_params())
         elif operation == "spatial":
             self.apply_spatial_params(self.params.spatial_params())
+        elif operation == "morphology":
+            self.apply_morphology_params(self.params.morphology_params())
         elif operation == "geometry":
             self.apply_geometry_params(self.params.geometry_params())
         elif operation == "restoration":
@@ -641,9 +660,10 @@ class MainWindow(QMainWindow):
         self.operation_actions["frequency"].setText(self.tr("频域滤波"))
         self.operation_actions["geometry"].setText(self.tr("几何变换"))
         self.operation_actions["restoration"].setText(self.tr("图像复原"))
-        self.operation_actions["binarization"].setText(self.tr("二值化"))
         self.operation_actions["edge"].setText(self.tr("边缘检测"))
         self.operation_actions["hough"].setText(self.tr("霍夫变换"))
+        self.operation_actions["binarization"].setText(self.tr("二值化"))
+        self.operation_actions["morphology"].setText(self.tr("形态学处理"))
         self.images.retranslateUi()
         self.params.retranslateUi()
         self.attributes.retranslateUi()
@@ -898,6 +918,12 @@ class MainWindow(QMainWindow):
         self._pending_spatial = params
         self.spatial_timer.start()
 
+    def apply_morphology_params(self, params) -> None:
+        self._processing_generation += 1
+        self.state.morphology_params = params
+        self._pending_morphology = params
+        self.morphology_timer.start()
+
     def apply_noise_params(self, params) -> None:
         if self.state.source is None or self.state.source.ndim != 2:
             return
@@ -1007,6 +1033,14 @@ class MainWindow(QMainWindow):
             (self.processor, self.state.source.copy(), self._pending_spatial),
         )
 
+    def _run_pending_morphology(self) -> None:
+        if self.state.source is None:
+            return
+        self._start_processing(
+            "morphology",
+            (self.processor, self.state.source.copy(), self._pending_morphology),
+        )
+
     def _run_pending_frequency(self) -> None:
         if self.state.frequency_data is None:
             return
@@ -1046,7 +1080,7 @@ class MainWindow(QMainWindow):
         if generation != self._processing_generation:
             return
         operation = self._processing_jobs[generation][1].operation
-        if operation in ("spatial", "noise"):
+        if operation in ("spatial", "noise", "morphology"):
             self.state.result = result
             self.state.result_frequency_data = None
             self.state.result_fft_spectrum_uint8 = None

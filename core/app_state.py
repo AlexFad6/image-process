@@ -39,6 +39,14 @@ class SpatialParams:
 
 
 @dataclass
+class MorphologyParams:
+    operation: str = "erode"
+    shape: str = "rectangle"
+    width: int = 3
+    height: int = 3
+
+
+@dataclass
 class FrequencyParams:
     filter_type: str = "ideal"
     cutoff: float = 30.0
@@ -143,6 +151,7 @@ class AppState:
     source_path: str = ""
     params: TransformParams = field(default_factory=TransformParams)
     spatial_params: SpatialParams = field(default_factory=SpatialParams)
+    morphology_params: MorphologyParams = field(default_factory=MorphologyParams)
     frequency_params: FrequencyParams = field(default_factory=FrequencyParams)
     geometry_params: GeometryParams = field(default_factory=GeometryParams)
     restoration_params: RestorationParams = field(default_factory=RestorationParams)
@@ -164,6 +173,7 @@ class AppState:
         self.source_path = ""
         self.params = TransformParams()
         self.spatial_params = SpatialParams()
+        self.morphology_params = MorphologyParams()
         self.frequency_params = FrequencyParams()
         self.geometry_params = GeometryParams()
         self.restoration_params = RestorationParams()

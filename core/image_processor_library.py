@@ -162,6 +162,37 @@ class LibraryImageProcessor:
         return cv2.filter2D(image, -1, kernel)
 
     @staticmethod
+    def structuring_element(shape: str, width: int, height: int) -> np.ndarray:
+        if width < 1 or height < 1:
+            raise ValueError("Structuring element dimensions must be positive")
+        shapes = {
+            "rectangle": cv2.MORPH_RECT,
+            "ellipse": cv2.MORPH_ELLIPSE,
+            "cross": cv2.MORPH_CROSS,
+        }
+        if shape not in shapes:
+            raise ValueError(f"Unsupported structuring element shape: {shape}")
+        return cv2.getStructuringElement(shapes[shape], (int(width), int(height)))
+
+    @staticmethod
+    def morphological_filter(
+        image: np.ndarray,
+        operation: str,
+        shape: str,
+        width: int,
+        height: int,
+    ) -> np.ndarray:
+        kernel = LibraryImageProcessor.structuring_element(shape, width, height)
+        if operation == "erode":
+            return cv2.erode(image, kernel)
+        if operation == "dilate":
+            return cv2.dilate(image, kernel)
+        operations = {"open": cv2.MORPH_OPEN, "close": cv2.MORPH_CLOSE}
+        if operation not in operations:
+            raise ValueError(f"Unsupported morphological operation: {operation}")
+        return cv2.morphologyEx(image, operations[operation], kernel)
+
+    @staticmethod
     def median_filter(image: np.ndarray, size: int, ratio: float) -> np.ndarray:
         if size % 2 == 0 or size < 1:
             raise ValueError("Filter size must be a positive odd number")
