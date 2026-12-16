@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import os
+from pathlib import Path
+import tempfile
 
 import cv2
 import numpy as np
@@ -48,6 +51,9 @@ class VideoFrameWorker(QObject):
     opened = Signal(int, float)
     frame_ready = Signal(object, object, int)
     failed = Signal(str)
+    export_progress = Signal(int, int)
+    export_finished = Signal(str)
+    export_failed = Signal(str)
     closed = Signal()
 
     def __init__(self) -> None:
@@ -105,6 +111,111 @@ class VideoFrameWorker(QObject):
             self.frame_ready.emit(current, result, frame_index)
         except (cv2.error, OSError, ValueError) as error:
             self.failed.emit(f"视频帧处理失败：{error}")
+
+    @Slot(str, int, str, int, str, int)
+    def export_video(
+        self,
+        output_path: str,
+        interval: int,
+        display_mode: str,
+        threshold: int,
+        morphology: str,
+        kernel_size: int,
+    ) -> None:
+        if self._video_path is None:
+            self.export_failed.emit("请先打开视频。")
+            return
+
+        source_path = Path(self._video_path)
+        destination = Path(output_path)
+        if os.path.normcase(str(source_path.resolve())) == os.path.normcase(
+            str(destination.resolve())
+        ):
+            self.export_failed.emit("输出视频不能覆盖源视频。")
+            return
+        extension = destination.suffix.lower()
+        fourcc_by_extension = {".mp4": "mp4v", ".avi": "MJPG"}
+        if extension not in fourcc_by_extension:
+            self.export_failed.emit("保存格式仅支持 MP4 或 AVI。")
+            return
+
+        source = cv2.VideoCapture(str(source_path))
+        reference = cv2.VideoCapture(str(source_path))
+        writer: cv2.VideoWriter | None = None
+        temporary_path: str | None = None
+        try:
+            if not source.isOpened() or not reference.isOpened():
+                raise ValueError("无法重新读取源视频。")
+            frame_count = max(0, int(source.get(cv2.CAP_PROP_FRAME_COUNT)))
+            fps = float(source.get(cv2.CAP_PROP_FPS))
+            if not np.isfinite(fps) or fps <= 0:
+                fps = 25.0
+            success, current = source.read()
+            if not success or current is None:
+                raise ValueError("源视频没有可读取的帧。")
+
+            height, width = current.shape[:2]
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            file_descriptor, temporary_path = tempfile.mkstemp(
+                prefix=f".{destination.stem}.",
+                suffix=extension,
+                dir=str(destination.parent),
+            )
+            os.close(file_descriptor)
+            os.unlink(temporary_path)
+            writer = cv2.VideoWriter(
+                temporary_path,
+                cv2.VideoWriter_fourcc(*fourcc_by_extension[extension]),
+                fps,
+                (width, height),
+                True,
+            )
+            if not writer.isOpened():
+                raise ValueError(
+                    f"当前 OpenCV 编码器无法创建 {extension.upper()} 视频。"
+                )
+
+            frame_index = 0
+            while success and current is not None:
+                previous = None
+                if frame_index >= interval:
+                    reference_success, previous = reference.read()
+                    if not reference_success or previous is None:
+                        raise ValueError(
+                            f"无法读取第 {frame_index - interval + 1} 帧作为帧差参考。"
+                        )
+
+                result = process_frame_difference(
+                    current,
+                    previous,
+                    display_mode,
+                    threshold,
+                    morphology,
+                    kernel_size,
+                )
+                if result.ndim == 2:
+                    result = cv2.cvtColor(result, cv2.COLOR_GRAY2BGR)
+                writer.write(result)
+                frame_index += 1
+                if frame_index % 10 == 0 or frame_index == frame_count:
+                    self.export_progress.emit(frame_index, frame_count)
+                success, current = source.read()
+
+            writer.release()
+            writer = None
+            os.replace(temporary_path, destination)
+            temporary_path = None
+            self.export_progress.emit(frame_index, frame_count or frame_index)
+            self.export_finished.emit(str(destination))
+        except (cv2.error, OSError, ValueError) as error:
+            self.export_failed.emit(f"视频导出失败：{error}")
+        finally:
+            source.release()
+            reference.release()
+            if writer is not None:
+                writer.release()
+            if temporary_path is not None:
+                Path(temporary_path).unlink(missing_ok=True)
 
     def _read_frame(self, frame_index: int) -> np.ndarray:
         assert self._capture is not None

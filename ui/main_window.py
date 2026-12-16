@@ -497,9 +497,6 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("文件")
         self.file_menu = file_menu
         self.open_action = self._add_action(file_menu, "打开图像", self.open_image, "Ctrl+O")
-        self.video_action = self._add_action(
-            file_menu, "视频运动分割", self.open_video_processing
-        )
         self.save_action = self._add_action(file_menu, "保存当前图像", self.save_image, "Ctrl+S")
         self.export_action = self._add_action(file_menu, "保存图像序列", self.export_sequence)
         file_menu.addSeparator()
@@ -548,6 +545,10 @@ class MainWindow(QMainWindow):
             action.setCheckable(True)
             implementation_group.addAction(action)
         self.library_action.setChecked(True)
+
+        self.video_action = QAction("视频运动分割", self)
+        self.video_action.triggered.connect(self.open_video_processing)
+        self.menuBar().addAction(self.video_action)
 
         help_menu = self.menuBar().addMenu("帮助")
         self.help_menu = help_menu

@@ -707,5 +707,41 @@ GitHub：https://github.com/AlexFad6/image-process
         <source>暂停</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>保存视频</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>保存处理后的视频</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>视频文件 (*.mp4 *.avi)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>保存格式仅支持 MP4 或 AVI。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>输出视频不能覆盖源视频。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>正在准备导出…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>正在保存视频：%1 / %2 帧</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>视频已保存：%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>视频导出完成前无法关闭窗口。</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

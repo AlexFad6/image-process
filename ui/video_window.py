@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -24,6 +27,7 @@ from .image_view import ImageView
 class VideoProcessingWindow(QMainWindow):
     open_video_requested = Signal(str)
     frame_requested = Signal(int, int, str, int, str, int)
+    export_requested = Signal(str, int, str, int, str, int)
     close_video_requested = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -36,6 +40,8 @@ class VideoProcessingWindow(QMainWindow):
         self._busy = False
         self._pending_frame: int | None = None
         self._closing = False
+        self._exporting = False
+        self._video_path: str | None = None
 
         self._setup_controls()
         self._setup_worker()
@@ -48,6 +54,11 @@ class VideoProcessingWindow(QMainWindow):
         self.open_button = QPushButton(self.tr("打开视频"))
         self.open_button.clicked.connect(self._choose_video)
         controls.addWidget(self.open_button)
+
+        self.save_button = QPushButton(self.tr("保存视频"))
+        self.save_button.setEnabled(False)
+        self.save_button.clicked.connect(self._choose_export_path)
+        controls.addWidget(self.save_button)
 
         self.play_button = QPushButton(self.tr("播放"))
         self.play_button.setEnabled(False)
@@ -159,10 +170,14 @@ class VideoProcessingWindow(QMainWindow):
         self.worker.moveToThread(self.worker_thread)
         self.open_video_requested.connect(self.worker.open_video)
         self.frame_requested.connect(self.worker.request_frame)
+        self.export_requested.connect(self.worker.export_video)
         self.close_video_requested.connect(self.worker.close_video)
         self.worker.opened.connect(self._on_video_opened)
         self.worker.frame_ready.connect(self._on_frame_ready)
         self.worker.failed.connect(self._on_worker_error)
+        self.worker.export_progress.connect(self._on_export_progress)
+        self.worker.export_finished.connect(self._on_export_finished)
+        self.worker.export_failed.connect(self._on_export_failed)
         self.worker.closed.connect(
             self.worker_thread.quit, Qt.ConnectionType.DirectConnection
         )
@@ -183,6 +198,7 @@ class VideoProcessingWindow(QMainWindow):
 
     def _open_video(self, path: str) -> None:
         self._stop_playback()
+        self._video_path = path
         self._frame_count = 0
         self._current_frame = 0
         self._pending_frame = None
@@ -192,6 +208,7 @@ class VideoProcessingWindow(QMainWindow):
         self.play_button.setEnabled(False)
         self.previous_button.setEnabled(False)
         self.next_button.setEnabled(False)
+        self.save_button.setEnabled(False)
         self.original_view.clear_image()
         self.result_view.clear_image()
         self.open_button.setEnabled(False)
@@ -207,6 +224,7 @@ class VideoProcessingWindow(QMainWindow):
         self.play_button.setEnabled(True)
         self.previous_button.setEnabled(True)
         self.next_button.setEnabled(True)
+        self.save_button.setEnabled(True)
         self.open_button.setEnabled(True)
         self._request_frame(0)
         self._update_timer_interval()
@@ -240,19 +258,19 @@ class VideoProcessingWindow(QMainWindow):
         self.original_view.set_image(original, preserve_view=True)
         self.result_view.set_image(result, preserve_view=True)
         count_text = str(self._frame_count) if self._frame_count else "?"
-        self.status_label.setText(
-            self.tr("帧 %1 / %2 · %3 FPS")
-            .replace("%1", str(frame_index + 1))
-            .replace("%2", count_text)
-            .replace("%3", f"{self._fps:g}")
-        )
-
-        if frame_index < self.interval_spin.value():
+        if not self._exporting:
             self.status_label.setText(
-                self.tr("帧 %1 / %2 · 尚无间隔帧可供比较")
+                self.tr("帧 %1 / %2 · %3 FPS")
                 .replace("%1", str(frame_index + 1))
                 .replace("%2", count_text)
+                .replace("%3", f"{self._fps:g}")
             )
+            if frame_index < self.interval_spin.value():
+                self.status_label.setText(
+                    self.tr("帧 %1 / %2 · 尚无间隔帧可供比较")
+                    .replace("%1", str(frame_index + 1))
+                    .replace("%2", count_text)
+                )
         if self._pending_frame is not None:
             pending = self._pending_frame
             self._pending_frame = None
@@ -264,10 +282,12 @@ class VideoProcessingWindow(QMainWindow):
         self._stop_playback()
         self.open_button.setEnabled(True)
         if self._frame_count == 0:
+            self._video_path = None
             self.progress_slider.setEnabled(False)
             self.play_button.setEnabled(False)
             self.previous_button.setEnabled(False)
             self.next_button.setEnabled(False)
+            self.save_button.setEnabled(False)
         self.status_label.setText(message)
         if self._frame_count == 0:
             QMessageBox.warning(self, self.tr("视频处理"), message)
@@ -305,6 +325,87 @@ class VideoProcessingWindow(QMainWindow):
         self._stop_playback()
         self._request_frame(self.progress_slider.value())
 
+    def _choose_export_path(self) -> None:
+        if self._video_path is None or self._exporting:
+            return
+        source = Path(self._video_path)
+        default_path = str(source.with_name(f"{source.stem}_processed.mp4"))
+        output_path, _ = QFileDialog.getSaveFileName(
+            self,
+            self.tr("保存处理后的视频"),
+            default_path,
+            self.tr("视频文件 (*.mp4 *.avi)"),
+        )
+        if not output_path:
+            return
+        output = Path(output_path)
+        if not output.suffix:
+            output = output.with_suffix(".mp4")
+        if output.suffix.lower() not in (".mp4", ".avi"):
+            QMessageBox.warning(
+                self, self.tr("视频处理"), self.tr("保存格式仅支持 MP4 或 AVI。")
+            )
+            return
+        if os.path.normcase(str(source.resolve())) == os.path.normcase(
+            str(output.resolve())
+        ):
+            QMessageBox.warning(
+                self, self.tr("视频处理"), self.tr("输出视频不能覆盖源视频。")
+            )
+            return
+
+        self._stop_playback()
+        self._exporting = True
+        self._set_export_controls_enabled(False)
+        self.status_label.setText(self.tr("正在准备导出…"))
+        self.export_requested.emit(
+            str(output),
+            self.interval_spin.value(),
+            self.display_combo.currentData(),
+            self.threshold_spin.value(),
+            self.morphology_combo.currentData(),
+            self.kernel_spin.value(),
+        )
+
+    def _set_export_controls_enabled(self, enabled: bool) -> None:
+        self.open_button.setEnabled(enabled)
+        self.save_button.setEnabled(enabled)
+        self.play_button.setEnabled(enabled and self._frame_count > 0)
+        self.previous_button.setEnabled(enabled and self._frame_count > 0)
+        self.next_button.setEnabled(enabled and self._frame_count > 0)
+        self.progress_slider.setEnabled(enabled and self._frame_count > 0)
+        for control in (
+            self.interval_spin,
+            self.display_combo,
+            self.threshold_spin,
+            self.morphology_combo,
+            self.kernel_spin,
+            self.rate_combo,
+        ):
+            control.setEnabled(enabled)
+        if enabled:
+            self._update_parameter_state()
+
+    def _on_export_progress(self, completed: int, total: int) -> None:
+        self.status_label.setText(
+            self.tr("正在保存视频：%1 / %2 帧")
+            .replace("%1", str(completed))
+            .replace("%2", str(total))
+        )
+
+    def _on_export_finished(self, output_path: str) -> None:
+        self._exporting = False
+        self._set_export_controls_enabled(True)
+        self.status_label.setText(
+            self.tr("视频已保存：%1").replace("%1", Path(output_path).name)
+        )
+
+    def _on_export_failed(self, message: str) -> None:
+        self._exporting = False
+        self._set_export_controls_enabled(True)
+        self.status_label.setText(message)
+        QMessageBox.warning(self, self.tr("视频处理"), message)
+
     def _refresh_current_frame(self, *_args) -> None:
         if self.progress_slider.isEnabled():
             self._request_frame(self._current_frame)
@@ -324,6 +425,14 @@ class VideoProcessingWindow(QMainWindow):
         self.playback_timer.setInterval(max(1, round(1000 / (self._fps * rate))))
 
     def closeEvent(self, event) -> None:
+        if self._exporting:
+            QMessageBox.information(
+                self,
+                self.tr("视频处理"),
+                self.tr("视频导出完成前无法关闭窗口。"),
+            )
+            event.ignore()
+            return
         self._closing = True
         self._stop_playback()
         if self.worker_thread.isRunning():

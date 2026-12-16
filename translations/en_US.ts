@@ -747,5 +747,41 @@ Author: AlexFad</translation>
         <source>暂停</source>
         <translation>Pause</translation>
     </message>
+    <message>
+        <source>保存视频</source>
+        <translation>Save Video</translation>
+    </message>
+    <message>
+        <source>保存处理后的视频</source>
+        <translation>Save Processed Video</translation>
+    </message>
+    <message>
+        <source>视频文件 (*.mp4 *.avi)</source>
+        <translation>Video files (*.mp4 *.avi)</translation>
+    </message>
+    <message>
+        <source>保存格式仅支持 MP4 或 AVI。</source>
+        <translation>Only MP4 and AVI output formats are supported.</translation>
+    </message>
+    <message>
+        <source>输出视频不能覆盖源视频。</source>
+        <translation>The output video cannot overwrite the source video.</translation>
+    </message>
+    <message>
+        <source>正在准备导出…</source>
+        <translation>Preparing export…</translation>
+    </message>
+    <message>
+        <source>正在保存视频：%1 / %2 帧</source>
+        <translation>Saving video: %1 / %2 frames</translation>
+    </message>
+    <message>
+        <source>视频已保存：%1</source>
+        <translation>Video saved: %1</translation>
+    </message>
+    <message>
+        <source>视频导出完成前无法关闭窗口。</source>
+        <translation>The window cannot be closed until video export is complete.</translation>
+    </message>
 </context>
 </TS>
