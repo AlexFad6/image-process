@@ -508,6 +508,10 @@ GitHub：https://github.com/AlexFad6/image-process
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>零交叉阈值</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../ui/param_panel.py" line="995"/>
         <source>高阈值</source>
         <translation type="unfinished"></translation>

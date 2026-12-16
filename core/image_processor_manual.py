@@ -861,6 +861,31 @@ class ManualImageProcessor:
                 / denominator[valid]
             )
             return np.where(values > int(np.argmax(score)), 255, 0).astype(np.uint8)
+        if method == "iterative":
+            histogram = np.bincount(values.ravel(), minlength=256).astype(np.float64)
+            total = histogram.sum()
+            if total == 0:
+                raise ValueError("Image must not be empty")
+            levels = np.arange(256, dtype=np.float64)
+            threshold_value = float(np.dot(histogram, levels) / total)
+            for _ in range(100):
+                split = int(np.clip(np.floor(threshold_value), 0, 255))
+                lower_count = histogram[:split + 1].sum()
+                upper_count = total - lower_count
+                if lower_count == 0 or upper_count == 0:
+                    break
+                lower_mean = (
+                    np.dot(histogram[:split + 1], levels[:split + 1]) / lower_count
+                )
+                upper_mean = (
+                    np.dot(histogram[split + 1:], levels[split + 1:]) / upper_count
+                )
+                updated_threshold = (lower_mean + upper_mean) / 2.0
+                if abs(updated_threshold - threshold_value) <= 0.5:
+                    threshold_value = updated_threshold
+                    break
+                threshold_value = updated_threshold
+            return np.where(values > threshold_value, 255, 0).astype(np.uint8)
         if block_size < 3 or block_size % 2 == 0:
             raise ValueError("Adaptive threshold block size must be a positive odd number")
         radius = block_size // 2
@@ -911,6 +936,32 @@ class ManualImageProcessor:
             else:
                 raise ValueError(f"Unsupported Sobel direction: {direction}")
             return ManualImageProcessor.normalize_to_uint8(result)
+        if method == "prewitt":
+            padded = np.pad(values.astype(np.float32), 1, mode="edge")
+            prewitt_x = np.array(
+                [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], dtype=np.float32
+            )
+            x = sum(
+                prewitt_x[row, col]
+                * padded[row:row + values.shape[0], col:col + values.shape[1]]
+                for row in range(3)
+                for col in range(3)
+            )
+            y = sum(
+                prewitt_x[col, row]
+                * padded[row:row + values.shape[0], col:col + values.shape[1]]
+                for row in range(3)
+                for col in range(3)
+            )
+            if direction == "x":
+                result = np.abs(x)
+            elif direction == "y":
+                result = np.abs(y)
+            elif direction == "magnitude":
+                result = np.hypot(x, y)
+            else:
+                raise ValueError(f"Unsupported Prewitt direction: {direction}")
+            return ManualImageProcessor.normalize_to_uint8(result)
         if method == "laplacian":
             kernel = np.array([[0, 1, 0], [1, -4, 1], [0, 1, 0]], dtype=np.float32)
             padded = np.pad(values.astype(np.float32), 1, mode="edge")
@@ -920,6 +971,52 @@ class ManualImageProcessor:
                 for col in range(3)
             )
             return ManualImageProcessor.normalize_to_uint8(np.abs(result))
+        if method == "log":
+            if low_threshold < 0:
+                raise ValueError("LoG zero-crossing threshold must be non-negative")
+            gaussian = ManualImageProcessor.gen_filter_kernel(5, "gaussian")
+            blur_radius = gaussian.shape[0] // 2
+            padded = np.pad(values.astype(np.float32), blur_radius, mode="edge")
+            blurred = np.zeros_like(values, dtype=np.float32)
+            for row in range(gaussian.shape[0]):
+                for col in range(gaussian.shape[1]):
+                    blurred += (
+                        gaussian[row, col]
+                        * padded[
+                            row:row + values.shape[0],
+                            col:col + values.shape[1],
+                        ]
+                    )
+
+            laplacian = np.array(
+                [[0, 1, 0], [1, -4, 1], [0, 1, 0]], dtype=np.float32
+            )
+            padded = np.pad(blurred, 1, mode="edge")
+            response = sum(
+                laplacian[row, col]
+                * padded[
+                    row:row + values.shape[0],
+                    col:col + values.shape[1],
+                ]
+                for row in range(3)
+                for col in range(3)
+            )
+            edges = np.zeros(values.shape, dtype=np.uint8)
+            padded = np.pad(response, 1, mode="edge")
+            for row_offset in range(3):
+                for col_offset in range(3):
+                    if row_offset == 1 and col_offset == 1:
+                        continue
+                    neighbor = padded[
+                        row_offset:row_offset + values.shape[0],
+                        col_offset:col_offset + values.shape[1],
+                    ]
+                    crossing = (
+                        ((response < 0) & (neighbor > 0))
+                        | ((response > 0) & (neighbor < 0))
+                    ) & (np.abs(response - neighbor) >= low_threshold)
+                    edges[crossing] = 255
+            return edges
         if method == "canny":
             if low_threshold < 0 or high_threshold <= low_threshold:
                 raise ValueError("Canny thresholds must satisfy 0 <= low < high")

@@ -994,6 +994,7 @@ class ParamPanel(QGroupBox):
         for text, value in (
             ("手动全局阈值", "manual"),
             ("Otsu 自动阈值", "otsu"),
+            ("迭代阈值", "iterative"),
             ("均值自适应", "adaptive_mean"),
             ("高斯自适应", "adaptive_gaussian"),
         ):
@@ -1039,7 +1040,9 @@ class ParamPanel(QGroupBox):
         methods = QVBoxLayout()
         for text, value in (
             ("Sobel", "sobel"),
+            ("Prewitt", "prewitt"),
             ("Laplacian", "laplacian"),
+            ("LoG (Laplacian of Gaussian)", "log"),
             ("Canny", "canny"),
         ):
             button = QRadioButton(text, page)
@@ -1175,6 +1178,7 @@ class ParamPanel(QGroupBox):
             self.morphology_operation.setItemText(index, self.tr(text))
         for index, text in enumerate(("矩形", "椭圆", "十字")):
             self.morphology_shape.setItemText(index, self.tr(text))
+        self._sync_edge_visibility()
 
     def _emit_geometry(self, *_args) -> None:
         self.geometryChanged.emit(self.geometry_params())
@@ -1242,16 +1246,17 @@ class ParamPanel(QGroupBox):
 
     def _sync_edge_visibility(self) -> None:
         method = self.edge_method_group.checkedButton().property("method")
-        is_sobel = method == "sobel"
+        has_gradient_direction = method in ("sobel", "prewitt")
         is_canny = method == "canny"
-        self.edge_direction_row.setVisible(is_sobel)
-        for widget in (
-            self.edge_low_threshold,
-            self.edge_low_label,
-            self.edge_high_threshold,
-            self.edge_high_label,
-        ):
-            widget.setVisible(is_canny)
+        is_log = method == "log"
+        self.edge_direction_row.setVisible(has_gradient_direction)
+        self.edge_low_threshold.setVisible(is_canny or is_log)
+        self.edge_low_label.setVisible(is_canny or is_log)
+        self.edge_high_threshold.setVisible(is_canny)
+        self.edge_high_label.setVisible(is_canny)
+        self.edge_low_label.setText(
+            self.tr("零交叉阈值") if is_log else self.tr("低阈值")
+        )
 
     def _sync_geometry_visibility(self) -> None:
         mode = self.geometry_group.checkedButton().property("transform_type")

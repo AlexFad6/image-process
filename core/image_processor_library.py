@@ -418,6 +418,30 @@ class LibraryImageProcessor:
         if method == "otsu":
             _, result = cv2.threshold(values, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
             return result
+        if method == "iterative":
+            histogram = np.bincount(values.ravel(), minlength=256).astype(np.float64)
+            total = histogram.sum()
+            if total == 0:
+                raise ValueError("Image must not be empty")
+            levels = np.arange(256, dtype=np.float64)
+            threshold_value = float(np.dot(histogram, levels) / total)
+            for _ in range(100):
+                split = int(np.clip(np.floor(threshold_value), 0, 255))
+                lower_count = histogram[:split + 1].sum()
+                upper_count = total - lower_count
+                if lower_count == 0 or upper_count == 0:
+                    break
+                lower_mean = np.dot(histogram[:split + 1], levels[:split + 1]) / lower_count
+                upper_mean = np.dot(histogram[split + 1:], levels[split + 1:]) / upper_count
+                updated_threshold = (lower_mean + upper_mean) / 2.0
+                if abs(updated_threshold - threshold_value) <= 0.5:
+                    threshold_value = updated_threshold
+                    break
+                threshold_value = updated_threshold
+            _, result = cv2.threshold(
+                values, threshold_value, 255, cv2.THRESH_BINARY
+            )
+            return result
         if block_size < 3 or block_size % 2 == 0:
             raise ValueError("Adaptive threshold block size must be a positive odd number")
         adaptive_method = (
@@ -454,10 +478,51 @@ class LibraryImageProcessor:
             else:
                 raise ValueError(f"Unsupported Sobel direction: {direction}")
             return LibraryImageProcessor.normalize_to_uint8(result)
+        if method == "prewitt":
+            kernel_x = np.array(
+                [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], dtype=np.float32
+            )
+            x = cv2.filter2D(values, cv2.CV_32F, kernel_x)
+            y = cv2.filter2D(values, cv2.CV_32F, kernel_x.T)
+            if direction == "x":
+                result = np.abs(x)
+            elif direction == "y":
+                result = np.abs(y)
+            elif direction == "magnitude":
+                result = cv2.magnitude(x, y)
+            else:
+                raise ValueError(f"Unsupported Prewitt direction: {direction}")
+            return LibraryImageProcessor.normalize_to_uint8(result)
         if method == "laplacian":
             return LibraryImageProcessor.normalize_to_uint8(
                 np.abs(cv2.Laplacian(values, cv2.CV_32F, ksize=3))
             )
+        if method == "log":
+            if low_threshold < 0:
+                raise ValueError("LoG zero-crossing threshold must be non-negative")
+            blurred = cv2.GaussianBlur(
+                values.astype(np.float32),
+                (5, 5),
+                sigmaX=1.0,
+                borderType=cv2.BORDER_REPLICATE,
+            )
+            response = cv2.Laplacian(blurred, cv2.CV_32F, ksize=3)
+            edges = np.zeros(values.shape, dtype=np.uint8)
+            padded = np.pad(response, 1, mode="edge")
+            for row_offset in range(3):
+                for col_offset in range(3):
+                    if row_offset == 1 and col_offset == 1:
+                        continue
+                    neighbor = padded[
+                        row_offset:row_offset + values.shape[0],
+                        col_offset:col_offset + values.shape[1],
+                    ]
+                    crossing = (
+                        ((response < 0) & (neighbor > 0))
+                        | ((response > 0) & (neighbor < 0))
+                    ) & (np.abs(response - neighbor) >= low_threshold)
+                    edges[crossing] = 255
+            return edges
         if method == "canny":
             if low_threshold < 0 or high_threshold <= low_threshold:
                 raise ValueError("Canny thresholds must satisfy 0 <= low < high")

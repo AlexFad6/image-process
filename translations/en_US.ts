@@ -548,6 +548,10 @@ Author: AlexFad</translation>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>零交叉阈值</source>
+        <translation>Zero-crossing Threshold</translation>
+    </message>
+    <message>
         <location filename="../ui/param_panel.py" line="995"/>
         <source>高阈值</source>
         <translation type="unfinished"></translation>
