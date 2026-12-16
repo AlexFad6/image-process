@@ -717,7 +717,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             self.tr("关于 image-process"),
-            self.tr("图像处理工具\n版本：1.0.0\n\n"
+            self.tr("图像处理工具\n版本：1.2.0\n\n"
             "GitHub：https://github.com/AlexFad6/image-process\n"
             "作者：AlexFad"),
         )

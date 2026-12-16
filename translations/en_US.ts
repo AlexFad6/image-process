@@ -207,12 +207,12 @@
     <message>
         <location filename="../ui/main_window.py" line="699"/>
         <source>图像处理工具
-版本：1.0.0
+版本：1.2.0
 
 GitHub：https://github.com/AlexFad6/image-process
 作者：AlexFad</source>
         <translation>Image Processing Tool
-Version: 1.0.0
+Version: 1.2.0
 
 GitHub: https://github.com/AlexFad6/image-process
 Author: AlexFad</translation>
